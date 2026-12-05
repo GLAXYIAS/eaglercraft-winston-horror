@@ -47,6 +47,8 @@ jobs:
           echo "index.html is $size bytes"
           test "$size" -gt 500000
           grep -qi "<html" index.html
+          sed -i 's|</body>|<script src="https://glaxyias.github.io/JS/nx-start-hint.js?v=20261205new1"></script></body>|' index.html
+          grep -qi "nx-start-hint" index.html || printf '<script src="https://glaxyias.github.io/JS/nx-start-hint.js?v=20261205new1"></script>' >> index.html
           {
             echo "Source: ${{ inputs.url }}"
             echo "Fetched: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
