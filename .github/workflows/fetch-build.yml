@@ -1,0 +1,69 @@
+name: Fetch the game build
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Direct link to the game file or zip
+        required: true
+      format:
+        description: html or zip
+        required: true
+        default: html
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the build
+        env:
+          LINK: ${{ inputs.url }}
+        run: |
+          set -euo pipefail
+          mkdir -p incoming
+          curl -fsSL --retry 3 --retry-delay 5 -o incoming/download "$LINK"
+          echo "downloaded $(stat -c%s incoming/download) bytes"
+
+      - name: Unpack and check it
+        env:
+          FORMAT: ${{ inputs.format }}
+        run: |
+          set -euo pipefail
+          if [ "${FORMAT}" = "zip" ] || file incoming/download | grep -qi "zip archive"; then
+            mkdir -p incoming/unpacked
+            unzip -o -q incoming/download -d incoming/unpacked
+            biggest=$(find incoming/unpacked -type f -name "*.html" -printf "%s %p\n" | sort -nr | head -1 | cut -d" " -f2-)
+            test -n "$biggest"
+            mv "$biggest" index.html
+          else
+            mv incoming/download index.html
+          fi
+          size=$(stat -c%s index.html)
+          echo "index.html is $size bytes"
+          test "$size" -gt 500000
+          grep -qi "<html" index.html
+          {
+            echo "Source: ${{ inputs.url }}"
+            echo "Fetched: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "Size: $size bytes"
+          } > SOURCE.txt
+
+      - name: Commit the build
+        run: |
+          set -euo pipefail
+          git config user.name "nullx-bot"
+          git config user.email "nullx-bot@users.noreply.github.com"
+          git add index.html SOURCE.txt
+          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
+          git commit -m "Add the game build"
+          for attempt in 1 2 3; do
+            git pull --rebase --autostash origin main || true
+            if git push; then exit 0; fi
+            sleep 5
+          done
+          exit 1
